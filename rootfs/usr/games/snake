@@ -1,0 +1,41 @@
+#!/usr/bin/lua
+--: Snake - eat, grow, do not bite yourself
+local tty = require "tty"
+tty.run(function()
+  local R, C = tty.size()
+  R, C = math.min(R - 2, 22), math.min(C // 2 - 1, 34)
+  tty.raw(1); tty.clear()
+  io.write("\27[90m")
+  for r = 1, R do tty.at(r, 1, "##"); tty.at(r, C * 2 - 1, "##") end
+  tty.at(1, 1, ("##"):rep(C)); tty.at(R, 1, ("##"):rep(C))
+  local body, dx, dy, grow, score = { { C // 2, R // 2 } }, 1, 0, 3, 0
+  local used = {}
+  local function id(x, y) return y * 1000 + x end
+  used[id(C // 2, R // 2)] = true
+  local fx, fy
+  local function food()
+    repeat fx, fy = math.random(2, C - 1), math.random(2, R - 1) until not used[id(fx, fy)]
+    tty.at(fy, fx * 2 - 1, "\27[91m()")
+  end
+  food()
+  while true do
+    tty.at(R + 1, 1, ("\27[0mScore %d  Best %s  arrows or wasd, q quits "):format(score, tty.best("snake") or "-"))
+    tty.flush()
+    local k = tty.key()
+    if k == "q" then break end
+    if (k == "up" or k == "w") and dy == 0 then dx, dy = 0, -1
+    elseif (k == "down" or k == "s") and dy == 0 then dx, dy = 0, 1
+    elseif (k == "left" or k == "a") and dx == 0 then dx, dy = -1, 0
+    elseif (k == "right" or k == "d") and dx == 0 then dx, dy = 1, 0 end
+    local h = body[#body]
+    local x, y = h[1] + dx, h[2] + dy
+    if grow > 0 then grow = grow - 1 else
+      local t = table.remove(body, 1); used[id(t[1], t[2])] = nil; tty.at(t[2], t[1] * 2 - 1, "  ")
+    end
+    if x < 2 or x > C - 1 or y < 2 or y > R - 1 or used[id(x, y)] then break end
+    body[#body + 1] = { x, y }; used[id(x, y)] = true
+    tty.at(y, x * 2 - 1, "\27[92m[]")
+    if x == fx and y == fy then score = score + 1; grow = 2; food() end
+  end
+  tty.at(R + 2, 1, ("\27[0mGame over with %d. Best: %d."):format(score, tty.best("snake", score)))
+end)

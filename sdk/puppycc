@@ -1,0 +1,9 @@
+#!/bin/bash
+# Compile C programs for PuppyRouter:  sdk/puppycc hello.c -o hello
+# Needs the compiler that ./build.sh downloads.
+set -eu
+TOP=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+export STAGING_DIR=$TOP/build/openwrt/staging_dir
+CC=$(echo "$STAGING_DIR"/toolchain-mips_24kc_gcc-*_musl/bin/mips-openwrt-linux-musl-gcc)
+[ -x "$CC" ] || { echo "Run ./build.sh toolchain first." >&2; exit 1; }
+exec "$CC" -Os -mips32r2 -mtune=74kc -msoft-float -static-libgcc -s -Wl,--gc-sections -Wl,-z,max-page-size=4096 "$@"

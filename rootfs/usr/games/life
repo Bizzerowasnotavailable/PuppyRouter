@@ -1,0 +1,28 @@
+#!/usr/bin/lua
+--: Game of Life - cells living on a router
+local tty = require "tty"
+tty.run(function()
+  local R, C = tty.size()
+  R, C = math.min(R - 1, 30), math.min(C // 2, 60)
+  local g, gen = {}, 0
+  local function seed() gen = 0 for r = 0, R - 1 do g[r] = {} for c = 0, C - 1 do g[r][c] = math.random(4) == 1 and 1 or 0 end end end
+  seed(); tty.raw(1); tty.clear()
+  while true do
+    local o, n = { "\27[H\27[32m" }, {}
+    for r = 0, R - 1 do
+      local up, me, dn, row, t = g[(r - 1) % R], g[r], g[(r + 1) % R], {}, {}
+      for c = 0, C - 1 do
+        local a, b = (c - 1) % C, (c + 1) % C
+        local s = up[a] + up[c] + up[b] + me[a] + me[b] + dn[a] + dn[c] + dn[b]
+        row[c] = (s == 3 or (s == 2 and me[c] == 1)) and 1 or 0
+        t[#t + 1] = me[c] == 1 and "[]" or "  "
+      end
+      n[r] = row; o[#o + 1] = table.concat(t) .. "\27[K\n"
+    end
+    o[#o + 1] = ("\27[0mGeneration %d.  space: new world, q: quit\27[K"):format(gen)
+    io.write(table.concat(o)); tty.flush()
+    g, gen = n, gen + 1
+    local k = tty.key()
+    if k == "q" then break elseif k == " " then seed() end
+  end
+end)

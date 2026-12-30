@@ -1,0 +1,13 @@
+# Everything that is downloaded is pinned here.
+OPENWRT=25.12.7
+SDK=openwrt-sdk-25.12.7-ath79-tiny_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+SDK_SHA=1753d4101143ce24cc9c9ae61454a31d879bca05a20a95d9f0decc9a461afbf8
+IB=openwrt-imagebuilder-25.12.7-ath79-tiny.Linux-x86_64.tar.zst
+IB_SHA=82ef8b3ec175fe2cdc11f3874259d1b9441481d32feae62a3c7bc2d7f634ccf6
+LUA=5.4.9
+LUA_SHA=2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
+SOURCES='busybox-1.37.0.tar.bz2 3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
+dropbear-2026.95.tar.bz2 931b8ed5e8f5493951af656bf0e52164e7cc49a073f8942fabb580472680ad36
+hostapd-2025.08.26~ca266cc2.tar.zst 59ac677093f524ff98588abd9f33805a336a6e929d6814222f0d784c854f2343
+iptables-1.8.10.tar.xz 5cc255c189356e317d070755ce9371eb63a1b783c34498fb8c30264f3cc59c9c
+libnl-tiny-2025.12.02~40493a65.tar.zst b45c72c26961fa6eafc14f73693c2fe463912c4cb0488ccea232d61b425c60d5'

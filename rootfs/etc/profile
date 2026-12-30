@@ -1,0 +1,7 @@
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/root/bin
+export PS1='\[\e[1;33m\]\u@\h\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ ' EDITOR=vi PAGER=less
+. /etc/puppy.conf; export TZ
+unset HOSTNAME LAN_IP DHCP WAN WIFI WIFI_SSID WIFI_KEY WIFI_CHANNEL WIFI_COUNTRY SSH NTP
+alias ll='ls -la'
+[ -n "$PUPPY_MOTD" ] || { export PUPPY_MOTD=1; cat /etc/motd; cat /etc/puppy-release; echo; }
+[ -f ~/.profile ] && . ~/.profile

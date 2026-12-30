@@ -1,0 +1,23 @@
+#!/usr/bin/lua
+--: Morse light - blinks a message on the front of the router
+local code = { a = ".-", b = "-...", c = "-.-.", d = "-..", e = ".", f = "..-.", g = "--.", h = "....", i = "..", j = ".---", k = "-.-", l = ".-..", m = "--",
+  n = "-.", o = "---", p = ".--.", q = "--.-", r = ".-.", s = "...", t = "-", u = "..-", v = "...-", w = ".--", x = "-..-", y = "-.--", z = "--..",
+  ["0"] = "-----", ["1"] = ".----", ["2"] = "..---", ["3"] = "...--", ["4"] = "....-", ["5"] = ".....", ["6"] = "-....", ["7"] = "--...", ["8"] = "---..", ["9"] = "----." }
+local p = io.popen("ls -d /sys/class/leds/*:qss 2>/dev/null"); local led = p:read("l"); p:close()
+if not led then print("There is no light to blink on this computer, so just watch here.") end
+local function set(f, v) if led then local h = io.open(led .. "/" .. f, "w"); if h then h:write(v); h:close() end end end
+local function wait(ms) os.execute("usleep " .. ms * 1000) end
+io.write("Message: "); io.flush()
+local text = arg[1] or io.read("l") or ""
+set("trigger", "none"); set("brightness", "0")
+for ch in text:lower():gmatch(".") do
+  local c = code[ch]
+  if not c then io.write("  "); wait(700) else
+    for s in c:gmatch(".") do
+      io.write(s); io.flush()
+      set("brightness", "255"); wait(s == "." and 150 or 450); set("brightness", "0"); wait(150)
+    end
+    io.write(" "); io.flush(); wait(300)
+  end
+end
+print()

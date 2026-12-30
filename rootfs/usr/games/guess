@@ -1,0 +1,12 @@
+#!/bin/sh
+#: Guess the number - from 1 to 100
+n=$(($(hexdump -n 2 -e '"%u"' /dev/urandom) % 100 + 1)) tries=0
+echo "I picked a number from 1 to 100. An empty line gives up."
+while printf '> ' && read -r g && [ -n "$g" ]; do
+	case $g in *[!0-9]*) echo "Digits only, please."; continue ;; esac
+	tries=$((tries + 1))
+	if [ "$g" -lt $n ]; then echo "Higher"
+	elif [ "$g" -gt $n ]; then echo "Lower"
+	else echo "Got it in $tries!"; exit; fi
+done
+echo "It was $n."

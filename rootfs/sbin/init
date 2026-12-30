@@ -1,0 +1,94 @@
+#!/bin/sh
+# PuppyRouter first process: set up storage, then hand over to BusyBox init.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs -o mode=1777,nosuid,nodev,size=70% tmp /tmp
+if ! [ -c /dev/null ]; then
+	mount -t tmpfs -o mode=0755,size=256k dev /dev
+	mdev -s
+fi
+mkdir -p /dev/pts /tmp/run /tmp/log
+mount -t devpts -o mode=600 devpts /dev/pts
+exec </dev/console >/dev/console 2>&1
+say() { echo "puppy: $*"; }
+led() { for l in /sys/class/leds/*:power; do echo "$1" >$l/trigger; [ "$1" != timer ] || { echo "$2" >$l/delay_on; echo "$2" >$l/delay_off; }; done; } 2>/dev/null
+
+# The reset button is GPIO 17 (pressed = 0). Holding it while plugging in
+# starts the bootloader's own rescue mode, so press it *after* power-on.
+for c in /sys/class/gpio/gpiochip*; do
+	[ "$(cat $c/ngpio 2>/dev/null || echo 0)" -ge 18 ] || continue
+	n=$(($(cat $c/base) + 17))
+	echo $n >/sys/class/gpio/export 2>/dev/null
+	[ -e /sys/class/gpio/gpio$n/value ] && echo /sys/class/gpio/gpio$n/value >/tmp/run/button
+	break
+done
+pressed() { [ -s /tmp/run/button ] && [ "$(cat "$(cat /tmp/run/button)")" = 0 ]; }
+
+mode=normal
+if [ -s /tmp/run/button ]; then
+	led timer 100
+	say "press reset now for safe mode, hold it 5 seconds to erase all settings"
+	i=0
+	while [ $i -lt 30 ]; do
+		if pressed; then
+			mode=safe i=0
+			while pressed && [ $i -lt 50 ]; do usleep 100000; i=$((i + 1)); done
+			[ $i -lt 50 ] || mode=erase
+			break
+		fi
+		usleep 100000; i=$((i + 1))
+	done
+fi
+led timer 300
+grep -q puppy.safe /proc/cmdline && mode=safe
+
+m=$(sed -n 's/^mtd\([0-9]*\): .*"rootfs_data"$/\1/p' /proc/mtd)
+fw=$(sed -n 's/^mtd\([0-9]*\): .*"firmware"$/\1/p' /proc/mtd)
+kept=
+if [ -n "$m" ] && [ -n "$fw" ]; then
+	# First boot after an upgrade: the updater left saved settings in the last 64 KB.
+	if [ "$(dd if=/dev/mtd$m bs=4 count=1 2>/dev/null | hexdump -ve '1/1 "%02x"')" = deadc0de ]; then
+		size=$(cat /sys/class/mtd/mtd$fw/size)
+		dd if=/dev/mtd$fw of=/tmp/kept bs=65536 skip=$((size / 65536 - 1)) count=1 2>/dev/null
+		if [ "$(head -c 8 /tmp/kept)" = PUPPYCFG ]; then
+			len=$(head -c 16 /tmp/kept | tail -c 8 | sed 's/^0*//')
+			tail -c +17 /tmp/kept | head -c "${len:-0}" >/tmp/kept.tgz && kept=/tmp/kept.tgz
+		fi
+		rm -f /tmp/kept
+	fi
+fi
+
+storage=ram
+mnt() { mount -t jffs2 -o noatime /dev/mtdblock$m /overlay; }
+wipe() { say "erasing storage"; led timer 50; umount /overlay 2>/dev/null; flash_eraseall -q /dev/mtd$m; }
+if [ -n "$m" ] && [ $mode != safe ]; then
+	[ $mode = erase ] && wipe && kept=
+	if mnt; then
+		storage=flash
+		if [ -e /overlay/.wipe ]; then
+			wipe
+			mnt || storage=ram
+		fi
+	else
+		say "storage is damaged, formatting it"
+		wipe
+		mnt && storage=flash
+	fi
+fi
+[ $storage = flash ] || { say "running from RAM: nothing will be saved"; mount -t tmpfs -o mode=0755,size=50% overlay /overlay; }
+[ $mode = safe ] && storage=safe
+echo $storage >/tmp/run/storage
+
+mkdir -p /overlay/upper /overlay/work
+if [ -n "$kept" ]; then
+	say "restoring settings kept from before the upgrade"
+	tar xzf $kept -C /overlay/upper && sync
+	rm -f $kept
+fi
+if mount -t overlay -o noatime,lowerdir=/,upperdir=/overlay/upper,workdir=/overlay/work overlay /mnt; then
+	for d in proc sys dev tmp overlay; do mount -o move /$d /mnt/$d; done
+	cd /mnt && pivot_root . rom && exec chroot . /bin/busybox init </dev/console >/dev/console 2>&1
+fi
+say "overlay failed, starting read-only"
+exec /bin/busybox init

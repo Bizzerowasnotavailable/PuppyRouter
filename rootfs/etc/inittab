@@ -1,0 +1,6 @@
+::sysinit:/usr/sbin/puppy boot
+::respawn:/usr/sbin/puppy web
+::respawn:/usr/sbin/puppy sshd
+::respawn:/usr/sbin/puppy console
+::restart:/usr/sbin/puppy ramflash
+::shutdown:/usr/sbin/puppy down

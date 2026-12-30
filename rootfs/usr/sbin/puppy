@@ -1,0 +1,268 @@
+#!/bin/sh
+# puppy - PuppyRouter's one system script. Run "puppy help".
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/root/bin
+CONF=/etc/puppy.conf RUN=/tmp/run
+[ ! -r /rom$CONF ] || . /rom$CONF	# defaults first, then the user's settings if they make sense
+if sh -n $CONF 2>/dev/null; then . $CONF; else echo "puppy: $CONF has a mistake in it, using the defaults" >&2; fi
+export TZ
+log() { logger -t puppy "$*" 2>/dev/null; echo "$*"; }
+led() { for l in /sys/class/leds/*:$1; do [ -e $l/trigger ] && echo "$2" >$l/trigger; done; } 2>/dev/null
+stop() { [ -s $RUN/$1.pid ] && kill "$(cat $RUN/$1.pid)"; rm -f $RUN/$1.pid; } 2>/dev/null
+mtdnum() { sed -n "s/^mtd\([0-9]*\): .*\"$1\"\$/\1/p" /proc/mtd; }
+
+cmd_boot() {
+	. /etc/puppy-release.d
+	[ "$(date +%s)" -ge "$BUILD_TIME" ] || date -s "@$BUILD_TIME" >/dev/null
+	hostname "$HOSTNAME"
+	mkdir -p $RUN /tmp/log
+	syslogd -s 64 -b 1 -O /tmp/log/messages
+	klogd
+	sysctl -qp /etc/sysctl.conf 2>/dev/null
+	[ -c /dev/watchdog ] && watchdog -T 15 -t 5 /dev/watchdog
+	ifconfig lo 127.0.0.1 up
+	while read -r mod; do
+		f=/lib/modules/$mod.ko
+		[ ! -e $f ] || insmod $f || log "module $mod failed"
+	done </lib/modules/order
+	cmd_net
+	led power default-on; led wan netdev
+	for l in /sys/class/leds/*:wan; do [ -e $l/device_name ] && { echo eth1 >$l/device_name; echo 1 >$l/link; echo 1 >$l/tx; echo 1 >$l/rx; }; done 2>/dev/null
+	n=1; for mask in 0x04 0x08 0x10 0x02; do	# LAN1..LAN4 follow their switch port
+		for l in /sys/class/leds/*:lan$n; do echo switch0 >$l/trigger && echo $mask >$l/port_mask; done 2>/dev/null
+		n=$((n + 1))
+	done
+	[ -x /etc/rc.local ] && /etc/rc.local &
+	log "$(cat /etc/puppy-release) is up"
+}
+
+cmd_net() {
+	stop udhcpd; stop udhcpc; stop hostapd; stop ntpd
+	if [ -e /sys/class/net/eth1 ]; then lan=eth0 wan=eth1; else lan=eth0 wan=; fi
+	swconfig dev switch0 set reset 1 2>/dev/null && {
+		swconfig dev switch0 set enable_vlan 1
+		swconfig dev switch0 vlan 1 set ports "0 1 2 3 4"
+		swconfig dev switch0 set apply 1
+	}
+	[ -e /sys/class/net/br-lan ] || { brctl addbr br-lan; brctl setfd br-lan 0; brctl addif br-lan $lan; }
+	ifconfig $lan 0.0.0.0 up
+	ifconfig br-lan "$LAN_IP" netmask 255.255.255.0 up || ifconfig br-lan 192.168.1.1 netmask 255.255.255.0 up
+	hostname "$HOSTNAME"
+	printf '127.0.0.1 localhost\n%s %s %s.lan puppy.lan\n' "$LAN_IP" "$HOSTNAME" "$HOSTNAME" >/tmp/hosts
+	[ -s /tmp/resolv.conf ] || : >/tmp/resolv.conf
+	firewall "$wan"
+	[ $fw = ok ] || { log "the firewall did not load, so WAN stays off"; WAN=off; }
+	net=${LAN_IP%.*}
+	if [ "$DHCP" = on ]; then
+		: >>/tmp/udhcpd.leases
+		cat >/tmp/udhcpd.conf <<-END
+			start $net.100
+			end $net.249
+			interface br-lan
+			lease_file /tmp/udhcpd.leases
+			auto_time 60
+			pidfile $RUN/udhcpd.pid
+			option subnet 255.255.255.0
+			option router $LAN_IP
+			option dns $LAN_IP
+			option domain lan
+			option lease 43200
+		END
+		udhcpd /tmp/udhcpd.conf
+	fi
+	rm -f $RUN/wan
+	if [ -n "$wan" ]; then
+		if [ "$WAN" = on ]; then
+			ifconfig $wan 0.0.0.0 up
+			udhcpc -b -S -i $wan -x "hostname:$HOSTNAME" -p $RUN/udhcpc.pid -s /usr/share/udhcpc.sh >/dev/null 2>&1 &
+		else
+			ifconfig $wan 0.0.0.0 down
+		fi
+	fi
+	cmd_wifi
+	cmd_time
+}
+
+# WAN gets nothing but replies and pings; LAN is trusted.
+firewall() {
+	fw=ok
+	ipt() { iptables -w "$@" || fw=bad; }
+	echo 0 >/proc/sys/net/ipv4/ip_forward
+	for c in INPUT FORWARD; do ipt -F $c; done
+	ipt -t nat -F POSTROUTING
+	ipt -P FORWARD DROP
+	ipt -A INPUT -m conntrack --ctstate INVALID -j DROP
+	ipt -A INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+	ipt -A INPUT -i lo -j ACCEPT
+	ipt -A INPUT -i br-lan -j ACCEPT
+	ipt -A INPUT -p icmp --icmp-type echo-request -j ACCEPT
+	ipt -A INPUT -p udp --sport 67 --dport 68 -j ACCEPT
+	ipt -P INPUT DROP
+	[ -n "$1" ] && [ $fw = ok ] || return
+	ipt -A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+	ipt -A FORWARD -i br-lan -o "$1" -j ACCEPT
+	ipt -t nat -A POSTROUTING -o "$1" -j MASQUERADE
+	[ $fw = ok ] && echo 1 >/proc/sys/net/ipv4/ip_forward
+}
+
+cmd_wifi() {
+	stop hostapd
+	[ -e /sys/class/net/wlan0 ] || return 0
+	if [ "$WIFI" != on ]; then ifconfig wlan0 down; return 0; fi
+	if [ ${#WIFI_KEY} -lt 8 ]; then log "Wi-Fi needs a password of 8 characters or more"; return 0; fi
+	(umask 077; {
+		echo "interface=wlan0"; echo "bridge=br-lan"; echo "driver=nl80211"
+		echo "ssid=$WIFI_SSID"; echo "hw_mode=g"; echo "channel=${WIFI_CHANNEL:-6}"
+		echo "ieee80211n=1"; echo "ht_capab=[SHORT-GI-20]"; echo "wmm_enabled=1"
+		echo "wpa=2"; echo "wpa_key_mgmt=WPA-PSK"; echo "rsn_pairwise=CCMP"
+		echo "wpa_passphrase=$WIFI_KEY"
+		[ -z "$WIFI_COUNTRY" ] || { echo "country_code=$WIFI_COUNTRY"; echo "ieee80211d=1"; }
+	} >/tmp/hostapd.conf)
+	hostapd -B -P $RUN/hostapd.pid /tmp/hostapd.conf >/tmp/log/hostapd 2>&1 || log "Wi-Fi did not start, see /tmp/log/hostapd"
+}
+
+cmd_time() {
+	stop ntpd
+	[ "$NTP" = on ] || return 0
+	ntpd -n -p pool.ntp.org >/dev/null 2>&1 &
+	echo $! >$RUN/ntpd.pid
+}
+
+cmd_web() {
+	b=$(cat $RUN/button 2>/dev/null)
+	exec puppyd -i br-lan -d 53 ${b:+-b $b}
+}
+
+cmd_sshd() {
+	[ "$SSH" = on ] || exec sleep 86400
+	while grep -q "^root::" /etc/shadow; do sleep 1; done	# nobody gets in until there is a password
+	mkdir -p /etc/dropbear
+	exec dropbear -F -R -p 22 -l br-lan
+}
+
+cmd_console() {
+	read -r tty _ </sys/class/tty/console/active
+	exec getty -L "${tty:-ttyS0}" 115200 vt100
+}
+
+cmd_ports() {	# switch port 1 is LAN4, 2-4 are LAN1-3
+	swconfig dev switch0 show 2>/dev/null | sed -n 's/.*link: port:\([1-4]\) link:\(up\|down\)\( speed:\([0-9]*\)\)*.*/\1 \2 \4/p' |
+		while read -r p l s; do echo "LAN$(((p + 2) % 4 + 1)) $l $s"; done | sort
+	[ -e /sys/class/net/eth1 ] && { [ "$(cat /sys/class/net/eth1/carrier 2>/dev/null)" = 1 ] && echo "WAN up $(cat /sys/class/net/eth1/speed 2>/dev/null)" || echo "WAN down"; }
+	return 0
+}
+
+cmd_netinfo() {
+	echo "lan $LAN_IP"
+	[ -s $RUN/wan ] && cat $RUN/wan || echo "wan none"
+	[ -s $RUN/hostapd.pid ] && kill -0 "$(cat $RUN/hostapd.pid)" 2>/dev/null && echo "wifi on" || echo "wifi off"
+	dumpleases -f /tmp/udhcpd.leases 2>/dev/null | sed 1d | while read -r mac ip name _; do echo "lease $ip $mac $name"; done
+}
+
+cmd_backup() { tar czf - -C /overlay/upper . 2>/dev/null; }
+
+cmd_restore() {
+	[ -s /tmp/restore.tar.gz ] || { echo "error: no backup uploaded"; exit 1; }
+	gunzip -t /tmp/restore.tar.gz 2>/dev/null && tar xzf /tmp/restore.tar.gz -C / && sync && echo "Restored. Reboot to use it." || echo "error: that is not a valid backup"
+	rm -f /tmp/restore.tar.gz
+}
+
+hex() { dd if="$1" bs=4 skip=$(($2 / 4)) count=1 2>/dev/null | hexdump -ve '1/1 "%02x"'; }
+cmd_checkfw() {
+	f=${1:-/tmp/firmware.bin}
+	bad() { echo "error: $*"; exit 1; }
+	[ -s "$f" ] || bad "no firmware file"
+	size=$(stat -c %s "$f"); part=$(cat /sys/class/mtd/mtd$(mtdnum firmware)/size 2>/dev/null || echo 3997696)
+	[ "$(hex "$f" 0)" = 01000000 ] || bad "this is not TP-Link style firmware"
+	[ "$(hex "$f" 64)" = 08410008 ] || bad "this firmware is for a different router"
+	[ "$(hex "$f" 148)" = 00000000 ] || bad "this image contains a bootloader, which is not safe to flash here"
+	[ "$size" -le "$part" ] || bad "the firmware is too big"
+	want=$(dd if="$f" bs=4 skip=19 count=4 2>/dev/null | hexdump -ve '1/1 "%02x"')
+	got=$({ head -c 76 "$f"; printf '\334\327\072\245\303\225\230\373\335\371\347\364\016\256\107\070'; tail -c +93 "$f"; } | md5sum)
+	[ "$want" = "${got%% *}" ] || bad "the file is damaged (checksum mismatch)"
+	echo "ok $size"
+}
+
+cmd_upgrade() {
+	r=$(cmd_checkfw /tmp/firmware.bin) || { echo "$r"; exit 1; }
+	[ "$1" = clean ] || [ "$(cat $RUN/storage)" != safe ] || { echo "error: safe mode cannot carry your settings over. Restart normally, or run: puppy upgrade clean"; exit 1; }
+	fw=$(mtdnum firmware)
+	[ -n "$fw" ] || { echo "error: no firmware partition"; exit 1; }
+	part=$(cat /sys/class/mtd/mtd$fw/size); size=$(stat -c %s /tmp/firmware.bin); room=$((part - 65536))
+	if [ "$1" != clean ] && [ "$size" -le "$room" ] && grep -aq PuppyRouter /tmp/firmware.bin; then
+		cd /overlay/upper || exit 1
+		keep=$(ls -d etc/puppy.conf etc/shadow etc/dropbear etc/rc.local root 2>/dev/null)
+		[ -z "$keep" ] || tar czf /tmp/keep.tgz $keep
+		if [ "$(stat -c %s /tmp/keep.tgz)" -gt 65000 ]; then
+			echo "Your home folder is too big to carry over; keeping only the settings."
+			tar czf /tmp/keep.tgz $(ls -d etc/puppy.conf etc/shadow etc/dropbear etc/rc.local 2>/dev/null)
+		fi
+		# pad with 0xff so that the saved settings land in the last 64 KB
+		dd if=/dev/zero bs=4096 count=$((room / 4096)) 2>/dev/null | tr '\000' '\377' | tail -c $((room - size)) >>/tmp/firmware.bin
+		{ printf 'PUPPYCFG%08d' "$(stat -c %s /tmp/keep.tgz)"; cat /tmp/keep.tgz; } >>/tmp/firmware.bin
+		rm -f /tmp/keep.tgz
+	fi
+	echo "Writing the firmware. Do not unplug the router! It restarts by itself in about 2 minutes."
+	touch $RUN/flash
+	(sleep 2; kill -QUIT 1) >/dev/null 2>&1 &
+}
+
+# BusyBox init runs this in place of itself once everything else has stopped.
+cmd_ramflash() {
+	[ -e $RUN/flash ] || exec /bin/busybox init
+	R=/tmp/ram
+	mkdir -p $R/bin $R/lib $R/dev $R/proc $R/sys $R/tmp
+	cp /bin/busybox $R/bin/; cp /lib/ld-musl-mips-sf.so.1 $R/lib/
+	for a in sh flashcp watchdog reboot sleep sync echo; do ln -s busybox $R/bin/$a; done
+	mv /tmp/firmware.bin $R/
+	mount -o bind /dev $R/dev; mount -t proc proc $R/proc; mount -t sysfs sysfs $R/sys
+	for l in /sys/class/leds/*:power; do echo timer >$l/trigger; echo 50 >$l/delay_on; echo 50 >$l/delay_off; done 2>/dev/null
+	cat >$R/go <<-END
+		export PATH=/bin
+		[ -c /dev/watchdog ] && watchdog -T 15 -t 5 /dev/watchdog
+		n=0
+		until flashcp -v /firmware.bin /dev/mtd$(mtdnum firmware); do n=\$((n + 1)); echo "write failed, retry \$n"; [ \$n -lt 5 ] || break; sleep 1; done
+		sync; sleep 1; reboot -f
+	END
+	sync; umount -r /overlay 2>/dev/null || mount -o remount,ro /overlay
+	exec chroot $R /bin/sh /go </dev/console >/dev/console 2>&1
+}
+
+cmd_reset() {
+	if [ "$(cat $RUN/storage)" = flash ]; then touch /overlay/.wipe; sync	# init does the rest
+	else flash_eraseall -q /dev/mtd$(mtdnum rootfs_data); fi
+	echo "Erasing all settings and restarting..."; (sleep 1; reboot) >/dev/null 2>&1 &
+}
+cmd_rescue() {	# safe mode: get at the files that are saved in flash
+	[ "$(cat $RUN/storage)" = safe ] || { echo "This is for safe mode. Your files are already here."; return 1; }
+	mkdir -p /tmp/flash && mount -t jffs2 /dev/mtdblock$(mtdnum rootfs_data) /tmp/flash && echo "Your saved files are in /tmp/flash/upper. Fix them there, then: puppy reboot"
+}
+cmd_reboot() { sync; echo "Restarting..."; (sleep 1; reboot) >/dev/null 2>&1 & }
+cmd_poweroff() { sync; echo "Safe to unplug in a few seconds."; (sleep 1; poweroff) >/dev/null 2>&1 & }
+cmd_down() {
+	stop hostapd; sync
+	[ -e $RUN/flash ] || umount -a -r 2>/dev/null	# an upgrade still needs /tmp
+}
+
+cmd_info() {
+	cat /etc/puppy-release
+	echo "storage: $(cat $RUN/storage), $(df -h /overlay | awk 'NR==2{print $4" free of "$2}')"
+	free | awk '/Mem/{printf "memory:  %d KB free of %d KB\n",$7,$2}'
+	cmd_netinfo; cmd_ports
+}
+
+case $1 in
+boot|net|wifi|time|web|sshd|console|ports|netinfo|backup|restore|checkfw|upgrade|rescue|ramflash|reset|reboot|poweroff|down|info)
+	c=$1; shift; cmd_$c "$@" ;;
+*)
+	cat <<-END
+		puppy info          what is this computer up to?
+		puppy net           apply network settings from $CONF
+		puppy backup >f     save everything you changed as a .tar.gz
+		puppy checkfw f     check a firmware file
+		puppy upgrade       install /tmp/firmware.bin (add "clean" to drop settings)
+		puppy rescue        in safe mode: open the files saved in flash
+		puppy reset         erase all changes and restart
+		puppy reboot | poweroff
+	END
+	;;
+esac
