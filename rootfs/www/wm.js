@@ -27,7 +27,7 @@ const ICON = {
   lights: `<path d="M24 4c8 0 13 6 13 13 0 6-4 8-6 14H17c-2-6-6-8-6-14C11 10 16 4 24 4z" fill="#ffe37a" stroke="#5a4300"/><path d="M19 9c-3 2-4 5-4 8" stroke="#fffbe0" stroke-width="2.500" fill="none"/>` + box(17, 32, 14, 9, '#8d898d', 'stroke="#222"') + `<path d="M17 35h14M17 38h14" stroke="#444"/>` + box(21, 41, 6, 3, '#333'),
   apps: box(5, 5, 17, 17, '#6c8fe0', 'stroke="#111"') + box(26, 5, 17, 17, '#e8b43a', 'stroke="#111"') + box(5, 26, 17, 17, '#6cc36c', 'stroke="#111"') + box(26, 26, 17, 17, '#d86a6a', 'stroke="#111"') + `<path d="M6 6h15M27 6h15M6 27h15M27 27h15" stroke="#fff" opacity=".6"/>`,
   prog: `<path d="M24 4l18 9v21l-18 10L6 34V13z" fill="#b9b5c6" stroke="#222"/><path d="M6 13l18 10 18-10M24 23v21" fill="none" stroke="#222"/><path d="M24 23L6 13v21l18 10z" fill="#8a86a0" stroke="#222"/><path d="M15 9l18 10v7l-4-2v-4L11 11z" fill="#e8b43a" stroke="#4a3405"/>`,
-  mines: `<circle cx="24" cy="25" r="13" fill="#222"/><path d="M24 7v36M6 25h36M11 12l26 26M37 12L11 38" stroke="#222" stroke-width="3"/><circle cx="19" cy="20" r="3.500" fill="#fff"/>`,
+  doom: `<rect x="4" y="4" width="40" height="40" rx="4" fill="#3a0d0a" stroke="#111"/><path d="M10 12l7 6h14l7-6-2 14-4 5v6l-3-2-2 4-3-3-3 3-2-4-3 2v-6l-4-5z" fill="#c8501e" stroke="#111"/><path d="M15 23l6 3-5 2zM33 23l-6 3 5 2z" fill="#ffd75f"/>`,
   help: `<circle cx="24" cy="24" r="19" fill="#4f6db3" stroke="#111"/><path d="M17 18q1-7 8-7 7 1 7 7 0 4-4 6-3 2-3 6" fill="none" stroke="#fff" stroke-width="4"/><circle cx="25" cy="36" r="2.700" fill="#fff"/>`,
   dir: `<path d="M4 11h15l4 6h21v24H4z" fill="#f0cd6a" stroke="#3a2a06" stroke-width="3"/>`,
   file: `<path d="M9 4h21l9 9v31H9z" fill="#fff" stroke="#222" stroke-width="3"/>`,

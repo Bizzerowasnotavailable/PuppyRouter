@@ -47,6 +47,25 @@ b_hostapd(){
   make -s -j4 CC=${CROSS}gcc EXTRA_CFLAGS="$CFLAGS -DCONFIG_LIBNL20 -D_GNU_SOURCE -I$U/libnl-tiny/include" LDFLAGS="$LDFLAGS -L$U/libnl-tiny" hostapd
   put hostapd hostapd; }
 
+# Doom: id Software's engine through doomgeneric, with our own screen, sound and file parts
+b_doom(){
+  fresh doom doomgeneric-*.tar.gz; cd doomgeneric
+  sed -i '/SDL_mixer.h/d' i_sound.c
+  sed -i 's/^#define DEFAULT_RAM .*/#define DEFAULT_RAM 4/; s/^#define MIN_RAM .*/#define MIN_RAM 2/' i_system.c
+  # use the data file in place, except where MIPS could not read it because of its alignment
+  python3 - <<'PY'
+s = open("w_wad.c").read()
+for a, b in (("if (lump->wad_file->mapped != NULL)\n    {\n        // Memory mapped file, return", "if (lump->wad_file->mapped != NULL && !(lump->position & 3))\n    {\n        // Memory mapped file, return"),
+             ("if (lump->wad_file->mapped != NULL)\n    {\n        // Memory-mapped file, so nothing", "if (lump->wad_file->mapped != NULL && !(lump->position & 3))\n    {\n        // Memory-mapped file, so nothing")):
+    assert s.count(a) == 1
+    s = s.replace(a, b)
+open("w_wad.c", "w").write(s)
+PY
+  o=$(sed -n 's/^SRC_DOOM = //p' Makefile | sed 's/\.o/.c/g; s/doomgeneric_xlib.c//; s/w_file_stdc.c//')
+  ${CROSS}gcc ${CFLAGS/-Os/-O2} -std=gnu11 -w -DNORMALUNIX -DLINUX -D_DEFAULT_SOURCE -DFEATURE_SOUND -DCMAP256 -DDOOMGENERIC_RESX=320 -DDOOMGENERIC_RESY=200 \
+    -I. -o doom $o $TOP/src/doom/puppydoom.c $LDFLAGS -lm
+  put doom doom; }
+
 # only for the emulator: a Wi-Fi client to test the access point with
 b_wpa_supplicant(){
   cd $U/hostapd/wpa_supplicant
@@ -85,6 +104,6 @@ b_lua(){
 b_puppyd(){ ${CROSS}gcc $CFLAGS -std=gnu11 -Wall -Wextra -o $U/puppyd $TOP/src/puppyd.c $LDFLAGS -lcrypt && put $U/puppyd puppyd; }
 
 run(){ if ( set -e; b_$1 ) > $U/log/$1.log 2>&1; then echo "ok   $1 $(stat -c %s $OUT/bin/$1 2>/dev/null || true)"; else echo "FAIL $1 (see $U/log/$1.log)"; return 1; fi; }
-all="${*:-busybox dropbear nl hostapd swconfig iptables lua puppyd}"
+all="${*:-busybox dropbear nl hostapd swconfig iptables lua doom puppyd}"
 case " $all " in *" nl "*) run nl; all=${all/nl/};; esac
 rc=0; for c in $all; do run $c || rc=1; done; exit $rc

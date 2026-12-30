@@ -1,6 +1,6 @@
 #!/bin/sh
 # puppy - PuppyRouter's one system script. Run "puppy help".
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/root/bin
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/root/bin
 CONF=/etc/puppy.conf RUN=/tmp/run
 [ ! -r /rom$CONF ] || . /rom$CONF	# defaults first, then the user's settings if they make sense
 if sh -n $CONF 2>/dev/null; then . $CONF; else echo "puppy: $CONF has a mistake in it, using the defaults" >&2; fi

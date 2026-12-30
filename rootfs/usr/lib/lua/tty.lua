@@ -1,4 +1,4 @@
--- tty: tiny helpers for terminal games.   local tty = require "tty"
+-- tty: tiny helpers for full-screen terminal programs.   local tty = require "tty"
 local T = {}
 function T.raw(tenths) -- keys arrive at once; key() waits at most `tenths`/10 s, or forever if nil
   os.execute(tenths and ("stty -icanon -echo min 0 time " .. tenths) or "stty -icanon -echo min 1 time 0")

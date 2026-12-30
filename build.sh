@@ -33,6 +33,7 @@ user(){
 	S=https://sources.openwrt.org
 	while read -r f h; do fetch "$B/src/$f" "$S/${f//\~/%7E}" $h; done <<< "$SOURCES"
 	fetch $B/src/lua-$LUA.tar.gz https://www.lua.org/ftp/lua-$LUA.tar.gz $LUA_SHA
+	fetch $B/src/doomgeneric-$DOOM.tar.gz https://github.com/ozkl/doomgeneric/archive/$DOOM.tar.gz $DOOM_SHA
 	$TOP/userspace/build.sh; }
 image(){ $TOP/mkimage.sh; }
 testkernel(){ $TOP/tests/build-kernel.sh; }

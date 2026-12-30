@@ -8,5 +8,6 @@ t "hostapd v2" usr/sbin/hostapd -v
 t "iptables v1.8" usr/sbin/xtables iptables -V
 t "Dropbear" usr/sbin/dropbear -V
 t "usage: puppyd" usr/sbin/puppyd -h
+t "Doom needs a screen" usr/bin/doom
 t "swconfig" usr/sbin/swconfig
 exit $rc

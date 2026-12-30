@@ -11,7 +11,8 @@ TOP = os.path.dirname(TESTS)
 sys.path.insert(0, TESTS)
 from console import VM
 
-IMAGE = glob.glob(TOP + "/out/*-upgrade.bin")[0]
+IMAGE = glob.glob(f"{TOP}/out/puppyrouter-{open(TOP + '/VERSION').read().strip()}-*-upgrade.bin")[0]
+OLD = os.environ.get("OLD_IMAGE", IMAGE)	# what the upgrade test starts from
 PW, R = "woofwoof1", "192.168.1.1"
 bad = 0
 
@@ -152,6 +153,17 @@ def suite_desktop(lab):
     child(TESTS + "/test_desktop.py", f"http://{R}/", PW, TOP + "/build/shots", "--fresh")
 
 
+def suite_doom(lab):
+    """needs build/doom1.wad, the shareware data file"""
+    lab.boot(IMAGE)
+    child(TESTS + "/test_desktop.py", f"http://{R}/", PW, TOP + "/build/shots", "--fresh", "--doom", TOP + "/build/doom1.wad")
+    v = lab.vm
+    v.login(PW)
+    o = v.run("pidof doom; ls /tmp/doom1.wad; ls -a /root/.doom; dmesg | grep -icE 'oom|unaligned|killed'")
+    check("nothing is left running", "doom1.wad: No such" in o[0] and not o[0][0].isdigit() and o[0].endswith("0"), o)
+    check("started in a terminal it explains itself", "from the desktop" in v.run("doom")[0])
+
+
 def dnsq(name):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(5)
     s.sendto(b"\x12\x34\1\0\0\1\0\0\0\0\0\0" + b"".join(bytes([len(x)]) + x.encode() for x in name.split(".")) + b"\0\0\1\0\1", (R, 53))
@@ -275,14 +287,6 @@ def suite_install(lab):
     lab.api("PUT", "put?p=/root/bin/hello", open(c, "rb").read()); lab.api("POST", "chmod?p=/root/bin/hello&m=755")
     check("a C program from the SDK runs", "Hello from a mips running Linux 6.12" in v.run("hello")[0], (r, v.run("hello")))
     check("the example script runs", v.run("sh /usr/share/examples/hello.sh </dev/null")[1] == 0)
-    for g, start in (("life", "eneration"), ("snake", "Score"), ("dungeon", "HP|Level|Depth"), ("guess", "number"), ("morse", "orse|essage|ext")):
-        v.send(g + "\n")
-        try:
-            o = v.expect(start, 10); ok = "stack traceback" not in o and "not found" not in o
-        except TimeoutError as e:
-            o, ok = str(e), False
-        v.send("\x03"); time.sleep(1); v.send("q\x03\n"); time.sleep(.5); v.send("\n"); time.sleep(.5); v.log = ""
-        check(f"game starts: {g}", ok, o[-500:])
     v.run("stty sane; stty cols 900; echo mine > /root/note; echo 'exit 1 (((' >> /etc/puppy.conf; sync")
     v.send("reboot\n"); lab.up(); v.login(PW)
     check("a broken settings file does not stop the system", v.run("cat /root/note")[0] == "mine")
@@ -300,7 +304,8 @@ def suite_install(lab):
     lab.off()
     d = bytearray(open(lab.flash, "rb").read())
     check("bootloader and calibration were never touched", d[0x400:0x20000] == before[0x400:0x20000] and d[0x3f0000:] == before[0x3f0000:])
-    d[0x300000:0x3f0000] = os.urandom(0xf0000)
+    begin = 0x20000 + os.path.getsize(IMAGE) // 65536 * 65536  # the storage follows the system
+    d[begin:0x3f0000] = os.urandom(0x3f0000 - begin)
     open(lab.flash, "wb").write(d)
     lab.boot(); v = lab.vm
     lab.api("POST", "setup", PW.encode()); v.login(PW)
@@ -308,7 +313,7 @@ def suite_install(lab):
 
 
 def suite_upgrade(lab):
-    lab.boot(IMAGE)
+    lab.boot(OLD)
     v = lab.vm
     lab.api("POST", "setup", PW.encode()); v.login(PW)
     fw = open(IMAGE, "rb").read()
@@ -335,6 +340,7 @@ def suite_upgrade(lab):
     o = v.expect("Linux version", 200)
     check("flash was written and verified", "write failed" not in o and "100%" in o, o[-800:])
     o = lab.up()
+    check("the new version runs", f"PuppyRouter {open(TOP + '/VERSION').read().strip()} is up" in o, o[-300:])
     check("settings were carried over", "restoring settings" in o, o[-800:])
     v.login(PW)
     o = v.run("cat /root/note; hostname; md5sum < /etc/dropbear/dropbear_ed25519_host_key; cat /root/bin/x; cat /tmp/run/storage")[0].split("\n")

@@ -53,13 +53,41 @@ def terminal():
     seen("hello from vi"); seen("proc")
 
 
-def snake():
-    b.js("window.T=terminal('/usr/games/snake')")
-    seen("Score 0", 30)
-    b.keys(UP); time.sleep(1.5)
-    b.shot(SHOTS + "/snake.png")
-    b.keys("q"); seen("Game over"); seen("finished")
-    b.click(button("Close"))
+def doom():
+    wad = sys.argv[sys.argv.index("--doom") + 1]
+    proc = "window.P=null;get('ps').then(l=>P=l.find(x=>x[5].includes('/usr/bin/doom')));get('stat').then(s=>window.S=s)"
+    colours = "new Set(new Uint32Array(document.querySelector('.doom canvas').getContext('2d').getImageData(0,0,320,200).data.buffer)).size"
+    b.js("while(wins.length)wins[0].close();doom()")
+    b.wait("document.querySelector('.doom input')")
+    e = b("WebDriver:FindElement", using="css selector", value=".doom input")["value"]
+    b("WebDriver:ElementSendKeys", id=list(e.values())[0], text=wad)
+    t = time.time()
+    b.wait(f"document.querySelector('.doom canvas') && {colours} > 20", 60)
+    print(f"     title screen after {time.time() - t:.1f} s")
+    time.sleep(1); b.shot(SHOTS + "/doom-title.png")
+    b.js("window.FR=0;const o=WebSocket.prototype.send;WebSocket.prototype.send=function(d){if(d.length===3&&d[1]===2)FR++;return o.call(this,d)}")
+    b.js("window.SN=0;const o=AudioBufferSourceNode.prototype.start;AudioBufferSourceNode.prototype.start=function(){SN++;return o.call(this)}")
+    b.js("document.querySelector('.doom canvas').focus()")
+    for k in (ESC, ENTER, ENTER, ENTER):   # menu, new game, first episode, middle difficulty
+        b.keys(k); time.sleep(.8)
+    time.sleep(3); b.shot(SHOTS + "/doom-start.png")
+    shot = "return Array.from(document.querySelector('.doom canvas').getContext('2d').getImageData(0,0,320,160).data.filter((x,i)=>i%401===0)).join()"
+    before = b.js(shot); f, t = b.js("return FR"), time.time(); b.js(proc); b.wait("P"); c0 = b.js("return [P[4],S.cpu]")
+    hold = lambda k, s: b("WebDriver:PerformActions", actions=[dict(type="key", id="k", actions=[dict(type="keyDown", value=k), dict(type="pause", duration=int(s * 1000)), dict(type="keyUp", value=k)])])
+    hold(UP, 2); hold("\ue014", .7); hold("\ue009", .6); hold("w", 1)
+    dt = time.time() - t; n = b.js("return FR") - f
+    b.js(proc); b.wait("P"); time.sleep(.3); c1 = b.js("return [P[4],S.cpu]"); m = b.js("return [P[3],S.mem]")
+    print(f"     {n / dt:.0f} frames per second; Doom used {(c1[0] - c0[0]) / dt:.0f}% of the emulated CPU and {m[0]} KB; {m[1][1]} KB of memory still free; {b.js('return SN')} sounds")
+    b.shot(SHOTS + "/doom.png")
+    assert before != b.js(shot), "the picture did not change"
+    assert b.js("return SN") > 2, "no sounds"
+    b.keys("iddqd"); time.sleep(.5)
+    b.js("wins.find(w=>w.app==='doom').close()"); time.sleep(1.5)
+    b.js(proc.replace("P=null", "P=0").replace("P=l", "P=!l")); b.wait("P===true||P===false", 10)
+    b.js("doom()")   # the browser remembers the data file
+    b.wait(f"document.querySelector('.doom canvas') && {colours} > 20", 60)
+    b.js("wins.find(w=>w.app==='doom').close()"); time.sleep(1.5)
+    b.js("window.Q=null;get('ps').then(l=>Q=l.filter(x=>x[5].includes('/usr/bin/doom')).length)"); b.wait("Q===0", 10)
 
 
 def write_program():
@@ -155,7 +183,7 @@ def picture():
     b.js("terminal()"); seen("root@puppy")
     b.keys("puppy info" + ENTER); seen("WAN", 20)
     b.js("wins[0].el.style.left='90px';wins[0].el.style.top='300px';monitor();"); time.sleep(9)
-    b.js("wins[1].el.style.left='560px';wins[1].el.style.top='30px';programs();wins[2].el.style.left='760px';wins[2].el.style.top='420px';files('/usr/games');wins[3].mini();wins[0].focus()")
+    b.js("wins[1].el.style.left='560px';wins[1].el.style.top='30px';programs();wins[2].el.style.left='760px';wins[2].el.style.top='420px';files('/usr/share');wins[3].mini();wins[0].focus()")
     time.sleep(2.5); b.shot(SHOTS + "/desktop.png")
 
 
@@ -166,7 +194,7 @@ def no_errors():
 
 try:
     for name, f in list(globals().items()):
-        if name in ("login", "terminal", "snake", "write_program", "files", "window_moves", "settings", "phone", "picture", "no_errors"):
+        if name in ("login", "doom", "no_errors") if "--doom" in sys.argv else name in ("login", "terminal", "write_program", "files", "window_moves", "settings", "phone", "picture", "no_errors"):
             step(name.replace("_", " "), f)
 finally:
     b.close()

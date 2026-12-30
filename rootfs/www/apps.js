@@ -294,38 +294,93 @@ function lights() {
   });
 }
 
-/* ---------- programs, mines, about ---------- */
+/* ---------- programs, doom, about ---------- */
 function programs() {
   return open1('progs', () => {
     const g = h('div', { class: 'apps', style: 'flex:1' }), w = new Win({ title: 'Programs', icon: 'apps', app: 'progs', w: 440, h: 340, body: [g, h('div', { class: 'stat' }, 'Put your own programs in /root/bin')] });
     const load = guard(async () => {
       const l = await get('apps');
-      g.replaceChildren(h('button', { onclick: mines }, icon('mines'), 'Minesweeper'), ...l.sort((a, b) => a[1].localeCompare(b[1])).map(([p, t]) => h('button', { title: t, onclick: () => terminal(p), oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); popup(e.clientX, e.clientY, base(p), [['Run', () => terminal(p)], ['View source', guard(() => editor(p))]]); } }, icon('prog'), t.split(' - ')[0])));
+      g.replaceChildren(h('button', { onclick: doom }, icon('doom'), 'Doom'), ...l.sort((a, b) => a[1].localeCompare(b[1])).map(([p, t]) => h('button', { title: t, onclick: () => terminal(p), oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); popup(e.clientX, e.clientY, base(p), [['Run', () => terminal(p)], ['View source', guard(() => editor(p))]]); } }, icon('prog'), t.split(' - ')[0])));
     });
     w.onfocus = () => { load(); w.el.focus({ preventScroll: true }); }; load(); return w;
   });
 }
-function mines() {
-  return open1('mines', () => {
-    const W = 12, H = 12, N = 22, g = h('div', { class: 'mines', style: `grid-template-columns:repeat(${W},22px)` }), st = h('div', { class: 'row', style: 'justify-content:space-between' });
-    let c, over, first, flagMode = false;
-    const near = i => { const x = i % W, y = i / W | 0, r = []; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) if ((a || b) && x + a >= 0 && x + a < W && y + b >= 0 && y + b < H) r.push(i + a + b * W); return r; };
-    const COL = ['', '#1c3fb0', '#16701f', '#b01c1c', '#4b1c8a', '#7a2a10', '#0d6b6b', '#000', '#555'];
-    const paint = () => {
-      const left = N - c.filter(x => x.f).length, won = !over && c.filter(x => x.o).length === W * H - N; if (won) over = 'won';
-      st.replaceChildren(h('b', {}, over === 'won' ? 'You cleared it!' : over ? 'Boom.' : `${left} mines left`), h('span', {}, h('button', { class: flagMode ? 'on' : '', onclick: () => { flagMode = !flagMode; paint(); } }, 'Flag'), ' ', h('button', { onclick: reset }, 'New game')));
-      c.forEach((x, i) => { const b = g.children[i], n = x.o && !x.m ? near(i).filter(j => c[j].m).length : 0, boom = over && x.m; b.className = x.o || boom ? 'o' + (x.o && x.m ? ' x' : '') : ''; b.textContent = boom ? '✹' : x.o ? n || '' : x.f ? '⚑' : ''; b.style.color = x.f && !x.o ? '#b01c1c' : COL[n]; });
+/* ---------- doom: runs on the router, this is its screen, speaker and keyboard ---------- */
+const WAD = {   // the game data stays in this browser, it is too big for the router's flash
+  db: () => new Promise((ok, no) => { const r = indexedDB.open('puppy', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }),
+  async get() { try { const d = await this.db(); return await new Promise(ok => { const r = d.transaction('files').objectStore('files').get('wad'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(); }); } catch { } },
+  async set(b) { try { const d = await this.db(); await new Promise((ok, no) => { const t = d.transaction('files', 'readwrite'); t.objectStore('files').put(b, 'wad'); t.oncomplete = ok; t.onerror = t.onabort = no; }); } catch { } }
+};
+const DKEYS = { ArrowUp: 173, ArrowDown: 175, ArrowLeft: 172, ArrowRight: 174, ControlLeft: 163, ControlRight: 163, Space: 162, ShiftLeft: 182, ShiftRight: 182, AltLeft: 184, AltRight: 184, Escape: 27, Enter: 13, NumpadEnter: 13, Tab: 9, Backspace: 127, Pause: 255, Equal: 61, Minus: 45, Comma: 44, Period: 46, Slash: 47, Semicolon: 59, Quote: 39, BracketLeft: 91, BracketRight: 93, Backslash: 92 };
+for (let i = 1; i < 11; i++) DKEYS['F' + i] = 186 + i; DKEYS.F11 = 215; DKEYS.F12 = 216;
+for (let i = 0; i < 26; i++) DKEYS['Key' + String.fromCharCode(65 + i)] = 97 + i;
+for (let i = 0; i < 10; i++) DKEYS['Digit' + i] = 48 + i;
+const DMOVE = { KeyW: 173, KeyS: 175, KeyA: 160, KeyD: 161 };   // these letters also walk
+function doom() {
+  return open1('doom', () => {
+    const cv = h('canvas', { width: 320, height: 200, tabindex: 0, 'aria-label': 'Doom' }), box = h('div', { class: 'doom' }, cv), note = h('span', { class: 'grow' }, 'Starting…');
+    const lock = () => cv.requestPointerLock?.(), full = () => box.requestFullscreen?.().then(() => cv.focus()).catch(() => { });
+    const w = new Win({ title: 'Doom', icon: 'doom', app: 'doom', w: 650, h: 540, body: [box, h('div', { class: 'stat row', style: 'justify-content:space-between' }, note, h('button', { onclick: full }, 'Full screen'))], onclose: () => { over = true; sock?.close(); au?.close().catch(() => { }); } });
+    const g = cv.getContext('2d'), im = g.createImageData(320, 200), px = new Uint32Array(im.data.buffer), idx = new Uint8Array(64000), pal = new Uint32Array(256);
+    let sock, au, over = false, up = false, buf = new Uint8Array(1 << 18), len = 0, paint = false, dx = 0; const snd = {}, chan = {}, held = new Set();
+    const say = (...a) => { if (sock?.readyState === 1) sock.send(new Uint8Array([0, ...a])); };
+    const mix = (c, vol, sep) => { c.g.gain.value = vol / 127; c.p.pan.value = Math.max(-1, Math.min(1, (sep - 128) / 128)); };
+    const hush = c => { try { chan[c]?.s.stop(); } catch { } delete chan[c]; };
+    const take = (t, d) => {
+      if (t === 'P') { for (let i = 0; i < 256; i++) pal[i] = 0xff000000 | d[i * 3 + 2] << 16 | d[i * 3 + 1] << 8 | d[i * 3]; paint = true; }
+      else if (t === 'F') { for (let i = 0, o = 0; i + 4 <= d.length;) { o += (d[i] << 8 | d[i + 1]) * 4; const n = (d[i + 2] << 8 | d[i + 3]) * 4; idx.set(d.subarray(i + 4, i + 4 + n), o); o += n; i += 4 + n; } paint = true; say(2, 0); }
+      else if (t === 'L') { const n = Math.min(d.length - 9, d[5] | d[6] << 8 | d[7] << 16), rate = d[3] | d[4] << 8; if (au && n > 0) try { const b = au.createBuffer(1, n, Math.max(8000, rate)), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = (d[9 + i] - 128) / 128; snd[d[0]] = b; } catch { } }
+      else if (t === 'S') { hush(d[0]); if (au && snd[d[1]]) { const c = { s: au.createBufferSource(), g: au.createGain(), p: au.createStereoPanner() }; c.s.buffer = snd[d[1]]; c.s.connect(c.g).connect(c.p).connect(au.destination); mix(c, d[2], d[3]); c.s.start(); chan[d[0]] = c; } }
+      else if (t === 'V') { if (chan[d[0]]) mix(chan[d[0]], d[1], d[2]); }
+      else if (t === 'X') hush(d[0]);
     };
-    const dig = i => {
-      if (over || c[i].f || c[i].o) return;
-      if (first) { first = false; const safe = [i, ...near(i)]; for (let k = N; k;) { const j = Math.random() * W * H | 0; if (!c[j].m && !safe.includes(j)) { c[j].m = true; k--; } } }
-      if (c[i].m) { c[i].o = true; over = 'lost'; return; }
-      const q = [i]; while (q.length) { const j = q.pop(); if (c[j].o || c[j].f) continue; c[j].o = true; if (!near(j).some(k => c[k].m)) q.push(...near(j)); }
+    const draw = () => {
+      if (over) return; requestAnimationFrame(draw);
+      if (dx) { const v = Math.max(-127, Math.min(127, Math.round(dx))); dx = 0; say(3, v & 255); }
+      if (paint) { paint = false; for (let i = 0; i < 64000; i++) px[i] = pal[idx[i]]; g.putImageData(im, 0, 0); }
     };
-    const reset = () => { c = [...Array(W * H)].map(() => ({})); over = false; first = true; paint(); };
-    const flag = i => { if (!over && !c[i].o) c[i].f = !c[i].f; paint(); };
-    for (let i = 0; i < W * H; i++) g.append(h('button', { 'aria-label': `Row ${(i / W | 0) + 1}, column ${i % W + 1}`, onclick: () => { if (flagMode) flag(i); else { dig(i); paint(); } }, oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); flag(i); } }));
-    reset(); return new Win({ title: 'Minesweeper', icon: 'mines', app: 'mines', w: 290, h: 354, fixed: true, body: [st, g] });
+    const fed = e => {
+      const d = new Uint8Array(e.data); if (len + d.length > buf.length) { const n = new Uint8Array((len + d.length) * 2); n.set(buf.subarray(0, len)); buf = n; }
+      buf.set(d, len); len += d.length; let i = 0;
+      while (len - i >= 4) { const n = buf[i + 1] << 16 | buf[i + 2] << 8 | buf[i + 3]; if (len - i < 4 + n) break; take(String.fromCharCode(buf[i]), buf.subarray(i + 4, i + 4 + n)); i += 4 + n; }
+      if (i) { buf.copyWithin(0, i, len); len -= i; }
+    };
+    const key = (code, down) => { if (!DKEYS[code]) return false; if (down) held.add(code); else if (!held.delete(code)) return true; if (DMOVE[code]) say(+down, DMOVE[code]); say(+down, DKEYS[code]); return true; };
+    const letGo = () => { for (const c of [...held]) key(c, false); say(0, 163); };
+    cv.addEventListener('keydown', e => { if (e.metaKey) return; if (e.repeat ? DKEYS[e.code] : key(e.code, true)) { e.preventDefault(); e.stopPropagation(); } });
+    cv.addEventListener('keyup', e => { if (key(e.code, false)) e.preventDefault(); });
+    cv.addEventListener('blur', letGo);
+    cv.addEventListener('mousedown', e => { cv.focus(); if (document.pointerLockElement === cv) say(1, e.button === 2 ? 162 : 163); else if (e.button === 0) lock(); });
+    cv.addEventListener('mouseup', e => { if (document.pointerLockElement === cv) say(0, e.button === 2 ? 162 : 163); });
+    cv.addEventListener('mousemove', e => { if (document.pointerLockElement === cv) dx += e.movementX / 2; });
+    cv.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); });
+    const locked = () => { if (over) return document.removeEventListener('pointerlockchange', locked); if (document.pointerLockElement !== cv) { say(0, 163); say(0, 162); } };
+    document.addEventListener('pointerlockchange', locked);
+    const fail = m => { over = true; box.replaceChildren(h('div', { class: 'pad' }, h('p', {}, m), h('button', { onclick: () => { w.close(); doom(); } }, 'Try again'))); note.textContent = 'Not running'; };
+    const run = async wad => {
+      box.replaceChildren(cv); note.textContent = 'Sending the game data to the router…';
+      try { au = au || new AudioContext(); au.resume().catch(() => { }); } catch { }
+      try { await api('put?p=/tmp/doom1.wad', { method: 'PUT', body: wad }); } catch (e) { return fail(e.message); }
+      if (over) return; note.textContent = 'Loading…';
+      sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?k=1&x=/usr/bin/doom`); sock.binaryType = 'arraybuffer';
+      sock.onmessage = e => { if (!up) { up = true; note.textContent = 'Arrows or WASD walk, Ctrl fires, Space opens, Esc is the menu. Click to use the mouse.'; } fed(e); };
+      sock.onclose = async () => { if (over) return; let l = ''; try { l = await text('get?p=/tmp/log/doom'); } catch { } l = l.trim().split('\n').pop(); /error/i.test(l) || !up ? fail(l || 'Doom did not start. Close other terminals and try again.') : w.close(); };
+      cv.focus(); draw();
+    };
+    const choose = () => {
+      const f = h('input', { type: 'file', accept: '.wad', 'aria-label': 'Doom data file' }), bad = h('p', { class: 'bad' });
+      f.onchange = async () => {
+        const b = f.files[0]; if (!b) return;
+        const id = String.fromCharCode(...new Uint8Array(await b.slice(0, 4).arrayBuffer()));
+        if (id !== 'IWAD') { bad.textContent = 'That is not a Doom data file (IWAD).'; return; }
+        if (b.size > 5e6) { bad.textContent = 'That one does not fit in the router\'s memory. Use doom1.wad from the shareware version (4 MB).'; return; }
+        const c = new Blob([await b.arrayBuffer()]); WAD.set(c); run(c);
+      };
+      box.replaceChildren(h('div', { class: 'pad' }, h('h2', {}, 'Doom needs its data file'), h('p', {}, 'Choose ', h('b', {}, 'doom1.wad'), ' from the free shareware version. This browser remembers it, so you only do this once.'), f, bad, h('p', {}, h('a', { href: 'https://doomwiki.org/wiki/DOOM1.WAD', target: '_blank', rel: 'noreferrer' }, 'Where to find it')))); note.textContent = 'Waiting for doom1.wad';
+    };
+    w.onfocus = () => (box.contains(cv) ? cv : box.querySelector('input,button'))?.focus({ preventScroll: true });
+    WAD.get().then(b => over || (b ? run(b) : choose()));
+    return w;
   });
 }
 function about() {
@@ -338,7 +393,7 @@ function about() {
 }
 
 /* ---------- desktop ---------- */
-const APPS = [['Terminal', 'term', () => terminal()], ['Files', 'files', () => files()], ['Editor', 'edit', guard(() => editor())], ['System monitor', 'mon', monitor], ['Programs', 'apps', programs], ['Lights', 'lights', lights], ['Minesweeper', 'mines', mines], ['Settings', 'prefs', () => settings()]];
+const APPS = [['Terminal', 'term', () => terminal()], ['Files', 'files', () => files()], ['Editor', 'edit', guard(() => editor())], ['System monitor', 'mon', monitor], ['Programs', 'apps', programs], ['Lights', 'lights', lights], ['Doom', 'doom', doom], ['Settings', 'prefs', () => settings()]];
 async function rootMenu(x, y) {
   let progs = []; const m = l => popup(x, y, 'PuppyRouter', [
     ['Applications', APPS.map(a => [a[0], a[2]])], ['Programs', l.length ? l.map(([p, t]) => [t.split(' - ')[0], () => terminal(p)]) : [['Loading…']]],
@@ -347,7 +402,7 @@ async function rootMenu(x, y) {
   const el = m([]); try { progs = await get('apps'); } catch { return; } if (menus[0] === el) m(progs.sort((a, b) => a[1].localeCompare(b[1])));
 }
 desk.addEventListener('contextmenu', e => { if (e.target === desk || e.target.id === 'mini') { e.preventDefault(); rootMenu(e.clientX, e.clientY); } });
-addEventListener('beforeunload', e => { if (wins.some(w => w.title.endsWith(' *'))) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (wins.some(w => w.title.endsWith(' *') || w.app === 'doom')) e.preventDefault(); });
 
 let started;
 async function start() {

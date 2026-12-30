@@ -9,13 +9,21 @@ PuppyRouter is firmware for the **TP-Link TL-WR841N/ND v8** (4 MB flash, 32 MB R
 ## What is inside
 
 - **Desktop:** windows, dock, clip with four workspaces, miniwindows and a right-click menu
-- **Apps:** terminal, file manager, text editor, system monitor, settings, front light control, Minesweeper
+- **Apps:** terminal, file manager, text editor, system monitor, settings, front light control
 - **Unix:** Linux 6.12, BusyBox (`sh`, `vi`, `awk`, `tar`, ...), Lua 5.4, SSH server and client
-- **Games:** Dungeon, Snake, Game of Life, Guess the number, Morse light
+- **Doom:** the real engine, running on the router and played in the browser, with sound effects
 - **Router:** NAT and firewall, DHCP, DNS (`http://puppy.lan`), 2.4 GHz Wi-Fi with WPA2, internet time
-- **Storage:** about 1 MB of flash for your files, which survives restarts
+- **Storage:** about 900 KB of flash for your files, which survives restarts
 
 What was left out to make it fit: IPv6, PPPoE, HTTPS, WPA3, and a package manager.
+
+## Doom
+
+![Doom in a window on the desktop](docs/doom.png)
+
+Open **Programs > Doom** and choose `doom1.wad`, the data file of the [free shareware version](https://doomwiki.org/wiki/DOOM1.WAD). It is not included here. At 4 MB it is bigger than the router's whole free storage, so your browser remembers it and lends it to the router's memory while you play.
+
+The game itself runs on the router, and the browser is only its screen, speaker and keyboard. Saved games are stored on the router. There is no music, and the full versions of Doom need more memory than the router has.
 
 ## Before you flash
 
@@ -39,9 +47,9 @@ What was left out to make it fit: IPv6, PPPoE, HTTPS, WPA3, and a package manage
 ```sh
 cd out
 sha256sum -c SHA256SUMS
-ssh root@192.168.1.1 'cat > /tmp/fw.bin' < puppyrouter-0.1-wr841nd-v8-factory.bin
+ssh root@192.168.1.1 'cat > /tmp/fw.bin' < puppyrouter-0.2-wr841nd-v8-factory.bin
 ssh root@192.168.1.1 'md5sum /tmp/fw.bin; grep linux /proc/mtd'
-md5sum puppyrouter-0.1-wr841nd-v8-factory.bin
+md5sum puppyrouter-0.2-wr841nd-v8-factory.bin
 ```
 
 Go on only if both checksums match and the `linux` partition is `003c0000`. Then:
@@ -55,7 +63,7 @@ Leave it alone for 3 minutes. It restarts by itself.
 ### From the original TP-Link firmware or OpenWrt
 
 - TP-Link: use **System Tools > Firmware Upgrade** with the `factory.bin` file.
-- OpenWrt: `sysupgrade -n -F puppyrouter-0.1-wr841nd-v8-upgrade.bin`
+- OpenWrt: `sysupgrade -n -F puppyrouter-0.2-wr841nd-v8-upgrade.bin`
 
 These two routes use the same image format as OpenWrt's own files, but have not been tried.
 
@@ -104,7 +112,7 @@ Any executable in `/root/bin` shows up in the Programs window. A comment on the 
 echo "Woof!"
 ```
 
-- **Shell and Lua** need nothing else: write them in the Editor and press **Run**. For full-screen terminal programs in Lua, see `/usr/lib/lua/tty.lua` and the games in `/usr/games`.
+- **Shell and Lua** need nothing else: write them in the Editor and press **Run**. For full-screen terminal programs in Lua, see `/usr/lib/lua/tty.lua`.
 - **C** is compiled on your PC with `sdk/puppycc hello.c -o hello`, after `./build.sh toolchain`. Upload the result with the Files app and choose *Make runnable*.
 - Programs run at startup from `/etc/rc.local`, if that file exists and is executable.
 
@@ -125,6 +133,7 @@ Images appear in `out/`. The build downloads OpenWrt's ready-made compiler, so i
 | `kernel/` | The kernel diet, on top of OpenWrt's configuration |
 | `userspace/` | How BusyBox, Lua, Dropbear, hostapd and iptables are built |
 | `src/puppyd.c` | The desktop server: HTTP, WebSocket terminals, files, DNS |
+| `src/doom/` | Screen, sound, input and file access for Doom |
 | `rootfs/` | Everything else on the system, including the desktop in `rootfs/www` |
 | `mkimage.sh` | Puts it all together into flashable images |
 | `tests/` | The emulator and the automatic tests |
@@ -133,11 +142,11 @@ Images appear in `out/`. The build downloads OpenWrt's ready-made compiler, so i
 
 ```sh
 ./build.sh testkernel
-tests/vm.sh new out/puppyrouter-0.1-wr841nd-v8-upgrade.bin   # then open http://127.0.0.1:8080
+tests/vm.sh new out/puppyrouter-0.2-wr841nd-v8-upgrade.bin   # then open http://127.0.0.1:8080
 QEMU=$(command -v qemu-system-mips) tests/run.py             # all tests, about 2 minutes
 ```
 
-This needs `qemu-system-mips`, and Firefox or LibreWolf for the desktop tests. The Wi-Fi tests also need `userspace/build.sh wpa_supplicant` and `./mkimage.sh wifitest`.
+This needs `qemu-system-mips`, and Firefox or LibreWolf for the desktop tests. The Wi-Fi tests also need `userspace/build.sh wpa_supplicant` and `./mkimage.sh wifitest`, and the Doom test needs `build/doom1.wad`.
 
 ## Security notes
 
@@ -147,14 +156,14 @@ This needs `qemu-system-mips`, and Firefox or LibreWolf for the desktop tests. T
 
 ## Status
 
-Version 0.1 has been installed from DD-WRT on one real router: it starts, and the desktop page and DNS work over a LAN port. Everything else was tested in QEMU, with the same programs, the same flash layout and a kernel with the same settings.
+Version 0.1 was installed from DD-WRT on one real router: it starts, and the desktop page and DNS work over a LAN port. Version 0.2, which adds Doom, has not been on a real router yet. Everything else was tested in QEMU, with the same programs, the same flash layout and a kernel with the same settings.
 
 | Tested in the emulator | Not yet confirmed on a real router |
 |---|---|
 | Install over old DD-WRT data, upgrade, reset, safe mode | Saving files across a restart |
 | Losing power while writing, full or ruined storage | The WAN port, and all four LAN ports |
 | NAT, firewall, DHCP, DNS, clock, SSH | The radio (the access point works with simulated radios) |
-| Every desktop app, by mouse and keyboard | Front lights and the reset button (a simulated button works) |
+| Every desktop app and Doom, by mouse and keyboard | Front lights and the reset button (a simulated button works) |
 
 The hardware parts use OpenWrt 25.12's drivers and its board description for this exact router. The image header, memory addresses and compression match OpenWrt's official image for it.
 
@@ -165,4 +174,4 @@ The hardware parts use OpenWrt 25.12's drivers and its board description for thi
 
 ## License
 
-The code in this repository is MIT licensed. The firmware images also contain Linux, BusyBox, iptables and other programs under their own licenses, mostly GPL-2.0. `versions` and the build scripts say exactly which sources they are built from.
+The code in this repository is MIT licensed, except `src/doom/`, which is GPL-2.0 like the [doomgeneric](https://github.com/ozkl/doomgeneric) engine it is built with. Doom is a trademark of id Software, and its game data is not part of this project. The firmware images also contain Linux, BusyBox, iptables and other programs under their own licenses, mostly GPL-2.0. `versions` and the build scripts say exactly which sources they are built from.

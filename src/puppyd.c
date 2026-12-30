@@ -636,11 +636,11 @@ static void api_ls(struct conn *c, const char *path)
  * "--: ") comment near the top gives them a nice name in the menu. */
 static void api_apps(struct conn *c)
 {
-	static const char *dirs[] = { "/usr/games", "/root/bin" };
+	static const char *dirs[] = { "/root/bin" };
 	struct buf b = { 0 };
 	int n = 0;
 	bstr(&b, "[");
-	for (size_t i = 0; i < 2; i++) {
+	for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
 		DIR *d = opendir(dirs[i]);
 		struct dirent *e;
 		while (d && (e = readdir(d))) {
@@ -820,7 +820,24 @@ static void start_term(struct conn *c, struct req *r)
 	if (arg(r, "r", v, sizeof v) && atoi(v) > 0 && atoi(v) < 300)
 		w.ws_row = atoi(v);
 	x = arg(r, "x", cmd, sizeof cmd);
-	pid_t pid = forkpty(&c->pty, NULL, NULL, &w);
+	/* k=1: a plain socket instead of a terminal, for programs that talk to the desktop */
+	int sv[2] = { -1, -1 }, raw = arg(r, "k", v, sizeof v) && x;
+	pid_t pid;
+	if (!raw) {
+		pid = forkpty(&c->pty, NULL, NULL, &w);
+	} else if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv)) {
+		pid = -1;
+	} else if ((pid = fork()) == 0) {
+		setsid();
+		dup2(sv[1], 0);
+		dup2(sv[1], 1);
+		dup2(sv[1], 2);
+	} else {
+		close(sv[1]);
+		c->pty = sv[0];
+		if (pid < 0)
+			close(sv[0]);
+	}
 	if (pid < 0) {
 		c->pty = -1;
 		reply(c, 500, "cannot open a terminal");
@@ -832,7 +849,7 @@ static void start_term(struct conn *c, struct req *r)
 		setenv("HOME", "/root", 1);
 		setenv("USER", "root", 1);
 		setenv("SHELL", "/bin/sh", 1);
-		setenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/root/bin", 1);
+		setenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin:/root/bin", 1);
 		if (chdir("/root") && chdir("/"))
 			_exit(1);
 		if (x)
@@ -1601,7 +1618,7 @@ int main(int argc, char **argv)
 				break;
 			case 4:
 				if (c && c->pty >= 0) {
-					char t[2048];
+					static char t[16384];
 					ssize_t r = read(c->pty, t, sizeof t);
 					if (r > 0) {
 						ws_send(c, 2, t, r);

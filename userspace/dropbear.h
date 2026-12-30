@@ -24,6 +24,6 @@
 #define DROPBEAR_USER_ALGO_LIST 0
 #define DO_MOTD 0
 #define DROPBEAR_PATH_SSH_PROGRAM "/usr/bin/ssh"
-#define DEFAULT_PATH "/usr/bin:/bin:/usr/games:/root/bin"
-#define DEFAULT_ROOT_PATH "/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/root/bin"
+#define DEFAULT_PATH "/usr/bin:/bin:/root/bin"
+#define DEFAULT_ROOT_PATH "/usr/sbin:/usr/bin:/sbin:/bin:/root/bin"
 #define DROPBEAR_SFTPSERVER 0

@@ -18,7 +18,7 @@ install -m755 $U/bin/busybox $R/bin/busybox
 while read -r l; do [ -e "$R$l" ] || ln -s /bin/busybox "$R$l"; done < $U/busybox.links
 for x in puppyd swconfig hostapd; do install -m755 $U/bin/$x $R/usr/sbin/$x; done
 install -m755 $U/bin/iptables $R/usr/sbin/xtables; ln -sf xtables $R/usr/sbin/iptables; ln -sf xtables $R/usr/sbin/iptables-save
-install -m755 $U/bin/lua $R/usr/bin/lua
+install -m755 $U/bin/lua $R/usr/bin/lua; install -m755 $U/bin/doom $R/usr/bin/doom
 install -m755 $U/bin/dropbear $R/usr/sbin/dropbear
 for x in dropbearkey ssh dbclient scp; do ln -sf ../sbin/dropbear $R/usr/bin/$x; done
 install -m755 $T/lib/libc.so $R/lib/libc.so; ${CROSS}strip -s $R/lib/libc.so; ln -sf libc.so $R/lib/ld-musl-mips-sf.so.1

@@ -101,11 +101,11 @@ canvas.g{display:block;width:100%;height:70px;background:#0c1410;border:1px soli
 .term .cur{outline:1px solid #ffd75f}
 .term.foc .cur{background:#ffd75f!important;color:#000!important;outline:0}
 
-/* minesweeper */
-.mines{display:grid;margin:0 auto;border:2px solid;border-color:#7d797d var(--hi) var(--hi) #7d797d;touch-action:manipulation}
-.mines button{width:22px;height:22px;min-height:0;padding:0;font:bold 13px/20px var(--font)}
-.mines button.o{border:1px solid #999;background:#c9c5c9;box-shadow:none}
-.mines button.x{background:#d44}
+/* doom */
+.doom{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden}
+.doom canvas{width:100%;height:100%;object-fit:fill;aspect-ratio:4/3;max-width:100%;image-rendering:pixelated;outline:0;touch-action:none}
+.doom:fullscreen canvas{width:auto;margin:auto}
+.doom .pad{background:var(--g);align-self:stretch;flex:1;user-select:text}
 
 /* login */
 #login{position:absolute;inset:0;display:grid;place-items:center;z-index:10000}
